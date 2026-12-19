@@ -51,6 +51,7 @@ class FakeIMAPClient:
         self.search_queue = list(search_queue) if search_queue is not None else None
         self.selected: tuple[str, bool] | None = None
         self.last_criteria: Any = None
+        self.last_charset: str | None = None
         self.logged_out = False
         self.appended: list[tuple[str, bytes, tuple[Any, ...], Any]] = []
         self.append_response: Any = b"[APPENDUID 1 7] APPEND"
@@ -67,7 +68,8 @@ class FakeIMAPClient:
         self.selected = (folder, readonly)
         return {}
 
-    def search(self, criteria: Any) -> list[int]:
+    def search(self, criteria: Any, charset: str | None = None) -> list[int]:
+        self.last_charset = charset
         self.last_criteria = criteria
         if self.search_queue is not None:
             return self.search_queue.pop(0) if self.search_queue else []
@@ -491,6 +493,23 @@ def test_get_status_all_folders_skips_unselectable() -> None:
     client = attach(BridgeClient(make_config()), StatusFake(folders=folders))
     statuses = client.get_status()
     assert [status.name for status in statuses] == ["INBOX"]
+
+
+@pytest.mark.parametrize("has_attachment", [False, True])
+def test_unicode_search_charset(has_attachment: bool) -> None:
+    fake = FakeIMAPClient()
+    client = attach(BridgeClient(make_config()), fake)
+    client.search_emails("日本語", has_attachment=has_attachment)
+    assert fake.last_criteria == ["TEXT", "日本語"]
+    assert fake.last_charset == "UTF-8"
+
+
+@pytest.mark.parametrize(("subject", "charset"), [("résumé", "UTF-8"), ("report", None)])
+def test_list_filter_charset(subject: str, charset: str | None) -> None:
+    fake = FakeIMAPClient()
+    client = attach(BridgeClient(make_config()), fake)
+    client.list_emails(subject=subject, since_days=7)
+    assert fake.last_charset == charset
 
 
 def test_search_criteria_combination() -> None:
