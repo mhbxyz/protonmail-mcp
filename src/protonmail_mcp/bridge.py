@@ -147,7 +147,7 @@ class BridgeClient:
     ) -> SearchResult:
         def operation(client: IMAPClient) -> SearchResult:
             client.select_folder(folder, readonly=True)
-            uids = client.search(criteria)
+            uids = self._search_uids(client, criteria)
             truncated = len(uids) > ATTACHMENT_SCAN_LIMIT
             candidates = uids[:ATTACHMENT_SCAN_LIMIT]
             if not candidates:
@@ -571,6 +571,15 @@ class BridgeClient:
             criteria.extend(["BEFORE", date.today() - timedelta(days=int(before_days))])
         return criteria or ["ALL"]
 
+    @staticmethod
+    def _search_uids(client: IMAPClient, criteria: Sequence[Any]) -> list[int]:
+        # IMAPClient encodes strings as ASCII unless a charset is supplied.
+        if any(isinstance(item, str) and not item.isascii() for item in criteria):
+            uids: list[int] = client.search(criteria, charset="UTF-8")
+        else:
+            uids = client.search(criteria)
+        return uids
+
     def _fetch_summaries(
         self,
         client: IMAPClient,
@@ -579,7 +588,7 @@ class BridgeClient:
         limit: int,
     ) -> list[EmailSummary]:
         client.select_folder(folder, readonly=True)
-        uids = client.search(criteria)
+        uids = self._search_uids(client, criteria)
         return self._summaries_for(client, uids[:limit], folder)
 
     def _fetch_page(
@@ -591,7 +600,7 @@ class BridgeClient:
     ) -> EmailPage:
         def operation(client: IMAPClient) -> EmailPage:
             client.select_folder(folder, readonly=True)
-            uids = client.search(criteria)
+            uids = self._search_uids(client, criteria)
             start = 0
             if before is not None:
                 try:
